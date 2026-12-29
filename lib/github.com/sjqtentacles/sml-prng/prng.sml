@@ -4,11 +4,14 @@
 
    The derived helpers (real01, bool, intRange, words, shuffle) are identical
    across all three generators, so they are produced once by the RandomCore
-   functor from a generator's `seed` and `next`. *)
+   functor from a generator's `seed` and `next`. The functor needs a `next`
+   that yields 64 uniform bits; Pcg32, whose `next` yields 32, feeds it pairs
+   of outputs. *)
 
 structure W = Word64
 
-(* Core: a generator just needs a state type, a seeder, and a stepper. *)
+(* Core: a generator just needs a state type, a seeder, and a stepper whose
+   output word is uniform over all 64 bits. *)
 signature RANDOM_CORE =
 sig
   type state
@@ -61,10 +64,15 @@ struct
            non-negative value, which is safe everywhere. *)
         val span = W.fromLargeInt (IntInf.fromInt hi - IntInf.fromInt lo + 1)
         (* largest multiple of span that fits; reject above it *)
-        val limit = W.- (0w0, W.mod (W.- (0w0, span), span))  (* = floor(2^64/span)*span *)
+        (* A span of 0w0 means exactly 2^64 (possible only when `int` has 64
+           bits or more): every word is then a valid offset, and `mod span`
+           would raise Div. *)
+        val full = span = 0w0
+        val limit =                          (* = floor(2^64/span)*span *)
+          if full then 0w0 else W.- (0w0, W.mod (W.- (0w0, span), span))
         fun loop s =
           let val (w, s') = next s
-          in if span <> 0w0 andalso W.> (w, W.- (limit, 0w1))
+          in if not full andalso W.> (w, W.- (limit, 0w1))
              then loop s'
              (* result = lo + offset, offset in [0, span-1] = [0, hi-lo].
                 For a range wider than the native int (span > maxInt, e.g.
@@ -76,7 +84,8 @@ struct
                 (in-range) result once: never overflows, byte-identical to
                 the old `lo + W.toInt ...` for every range that worked. *)
              else (IntInf.toInt (IntInf.fromInt lo
-                                 + W.toLargeInt (W.mod (w, span))), s')
+                                 + W.toLargeInt (if full then w
+                                                 else W.mod (w, span))), s')
           end
       in
         loop s
@@ -171,9 +180,12 @@ structure Xoshiro256ss :> RANDOM =
 
 (* ---- pcg32 ----
    Reference: O'Neill, PCG XSH-RR 64/32. Output is 32-bit, zero-extended into
-   a Word64 word so it shares the RANDOM interface. *)
-structure Pcg32 :> RANDOM =
-  RandomCore (
+   a Word64 word so it shares the RANDOM interface. `next` and `words` yield
+   those raw 32-bit outputs; the other helpers need 64 uniform bits, so they
+   run on `Wide`, which joins two consecutive outputs (the first is the high
+   half). *)
+local
+  structure Raw =
     struct
       (* state = (state, inc); inc must be odd *)
       type state = Word64.word * Word64.word
@@ -213,7 +225,29 @@ structure Pcg32 :> RANDOM =
           val out = output st
           val (st', _) = step (st, inc)
         in (out, (st', inc)) end
-    end)
+    end
+
+  structure Narrow = RandomCore (Raw)
+
+  structure Wide =
+    RandomCore (
+      struct
+        type state = Raw.state
+        val seed = Raw.seed
+        fun next s =
+          let
+            val (hi, s1) = Raw.next s
+            val (lo, s2) = Raw.next s1
+          in (W.orb (W.<< (hi, 0w32), lo), s2) end
+      end)
+in
+  structure Pcg32 :> RANDOM =
+  struct
+    open Wide
+    val next = Narrow.next
+    val words = Narrow.words
+  end
+end
 
 structure Prng =
 struct

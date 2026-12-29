@@ -3,10 +3,9 @@
    Three byte-identical PRNGs behind RANDOM: SplitMix64, Xoshiro256**, Pcg32.
 
    The derived helpers (real01, bool, intRange, words, shuffle) are identical
-   across all three generators, so they are produced once by the RandomCore
-   functor from a generator's `seed` and `next`. The functor needs a `next`
-   that yields 64 uniform bits; Pcg32, whose `next` yields 32, feeds it pairs
-   of outputs. *)
+   across all three generators, so they are produced once, by the
+   PrngHelpers functor. RandomCore applies it to a generator whose `next` yields 64 uniform
+   bits; Pcg32, whose `next` yields 32, applies it directly. *)
 
 structure W = Word64
 
@@ -19,7 +18,16 @@ sig
   val next : state -> Word64.word * state
 end
 
-functor RandomCore (Core : RANDOM_CORE) : RANDOM =
+(* A generator whose `next` yields `bits` (32 or 64) uniform low bits, and a
+   `next64` that always yields 64. *)
+signature PRNG_HELPERS_CORE =
+sig
+  include RANDOM_CORE
+  val bits : int
+  val next64 : state -> Word64.word * state
+end
+
+functor PrngHelpers (Core : PRNG_HELPERS_CORE) : RANDOM =
 struct
   type state = Core.state
   type word = Word64.word
@@ -27,10 +35,14 @@ struct
   val seed = Core.seed
   val next = Core.next
 
+  (* The largest output of `next`, and the position of its top bit. *)
+  val maxOut = W.>> (W.notb 0w0, Word.fromInt (64 - Core.bits))
+  val topBit = Word.fromInt (Core.bits - 1)
+
   (* Top 53 bits -> a real in [0,1). 2^53 = 9007199254740992. *)
   fun real01 s =
     let
-      val (w, s') = next s
+      val (w, s') = Core.next64 s
       val top53 = W.>> (w, 0w11)
       val r = Real.fromLargeInt (W.toLargeInt top53) / 9007199254740992.0
     in
@@ -39,7 +51,7 @@ struct
 
   fun bool s =
     let val (w, s') = next s
-    in (W.andb (W.>> (w, 0w63), 0w1) = 0w1, s') end
+    in (W.andb (W.>> (w, topBit), 0w1) = 0w1, s') end
 
   (* Unbiased [lo, hi] via rejection sampling on a power-of-two-free range. *)
   fun intRange (lo, hi) s =
@@ -63,16 +75,23 @@ struct
            so the only Word64 conversion is `fromLargeInt` of a
            non-negative value, which is safe everywhere. *)
         val span = W.fromLargeInt (IntInf.fromInt hi - IntInf.fromInt lo + 1)
-        (* largest multiple of span that fits; reject above it *)
         (* A span of 0w0 means exactly 2^64 (possible only when `int` has 64
            bits or more): every word is then a valid offset, and `mod span`
            would raise Div. *)
         val full = span = 0w0
-        val limit =                          (* = floor(2^64/span)*span *)
-          if full then 0w0 else W.- (0w0, W.mod (W.- (0w0, span), span))
+        (* One output of `next` covers a span of up to 2^bits; a wider one
+           needs `next64`. *)
+        val narrow = not full andalso W.<= (W.- (span, 0w1), maxOut)
+        val draw = if narrow then next else Core.next64
+        val top = if narrow then maxOut else W.notb 0w0
+        (* Reject the draws above the largest multiple of span that fits:
+           `(top + 1) mod span` of them, written so as not to wrap. *)
+        val last =
+          if full then top
+          else W.- (top, W.mod (W.+ (W.mod (top, span), 0w1), span))
         fun loop s =
-          let val (w, s') = next s
-          in if not full andalso W.> (w, W.- (limit, 0w1))
+          let val (w, s') = draw s
+          in if W.> (w, last)
              then loop s'
              (* result = lo + offset, offset in [0, span-1] = [0, hi-lo].
                 For a range wider than the native int (span > maxInt, e.g.
@@ -121,6 +140,9 @@ struct
       (Array.foldr (op ::) [] arr, s')
     end
 end
+
+functor RandomCore (Core : RANDOM_CORE) : RANDOM =
+  PrngHelpers (struct open Core  val bits = 64  val next64 = next end)
 
 (* ---- SplitMix64 ----
    Reference: Steele/Lea/Flood. Golden gamma 0x9E3779B97F4A7C15. *)
@@ -180,12 +202,11 @@ structure Xoshiro256ss :> RANDOM =
 
 (* ---- pcg32 ----
    Reference: O'Neill, PCG XSH-RR 64/32. Output is 32-bit, zero-extended into
-   a Word64 word so it shares the RANDOM interface. `next` and `words` yield
-   those raw 32-bit outputs; the other helpers need 64 uniform bits, so they
-   run on `Wide`, which joins two consecutive outputs (the first is the high
-   half). *)
-local
-  structure Raw =
+   a Word64 word so it shares the RANDOM interface. The helpers take one output
+   per draw where 32 bits are enough; `next64` joins two consecutive outputs
+   (the first is the high half) for real01 and for ranges wider than 2^32. *)
+structure Pcg32 :> RANDOM =
+  PrngHelpers (
     struct
       (* state = (state, inc); inc must be odd *)
       type state = Word64.word * Word64.word
@@ -225,29 +246,14 @@ local
           val out = output st
           val (st', _) = step (st, inc)
         in (out, (st', inc)) end
-    end
 
-  structure Narrow = RandomCore (Raw)
-
-  structure Wide =
-    RandomCore (
-      struct
-        type state = Raw.state
-        val seed = Raw.seed
-        fun next s =
-          let
-            val (hi, s1) = Raw.next s
-            val (lo, s2) = Raw.next s1
-          in (W.orb (W.<< (hi, 0w32), lo), s2) end
-      end)
-in
-  structure Pcg32 :> RANDOM =
-  struct
-    open Wide
-    val next = Narrow.next
-    val words = Narrow.words
-  end
-end
+      val bits = 32
+      fun next64 s =
+        let
+          val (hi, s1) = next s
+          val (lo, s2) = next s1
+        in (W.orb (W.<< (hi, 0w32), lo), s2) end
+    end)
 
 structure Prng =
 struct

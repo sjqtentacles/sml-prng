@@ -19,8 +19,8 @@ sig
   val seed : Word64.word -> state
 
   (* Core step: an output word and the next state. Pcg32 outputs 32 bits,
-     zero-extended; its helpers below (except `words`) join two outputs, the
-     first as the high half, into the 64-bit word they work from. *)
+     zero-extended; its real01, and its intRange over more than 2^32 values,
+     join two outputs per draw into 64 bits, the first as the high half. *)
   val next : state -> word * state
 
   (* Derived helpers (all pure: thread the returned state). *)

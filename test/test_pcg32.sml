@@ -40,16 +40,25 @@ struct
                  (Real.abs (List.foldl (op +) 0.0 rs / 10000.0 - 0.5) < 0.02)
 
       val _ = Harness.section "Pcg32 bool"
+      val (b, b') = P.bool s0
       val () = Harness.checkBool "first bool is the top bit of the first output"
-                 (true, #1 (P.bool s0))
+                 (true, b)
+      val () = Harness.check "bool advances one output"
+                 (#1 (P.next b') = 0wx7B47F409)
       val bs = draws P.bool 10000 s0
       val trues = count (fn b => b) bs
       val () = Harness.check "bool ~ balanced" (trues > 4700 andalso trues < 5300)
 
+      (* A range of up to 2^32 values takes one output w per draw and gives
+         lo + w mod span, after rejecting only the few top values of w that
+         would bias it. 0xA15C02B7 = 2707161783. *)
       val _ = Harness.section "Pcg32 intRange"
-      val () = Harness.checkInt "first intRange (1,6)" (4, #1 (P.intRange (1, 6) s0))
+      val (d, d') = P.intRange (1, 6) s0
+      val () = Harness.checkInt "first intRange (1,6)" (4, d)
+      val () = Harness.check "intRange (1,6) advances one output"
+                 (#1 (P.next d') = 0wx7B47F409)
       val () = Harness.checkInt "first intRange (0,1000000)"
-                 (663991, #1 (P.intRange (0, 1000000) s0))
+                 (159076, #1 (P.intRange (0, 1000000) s0))
       (* a span that does not divide 2^32 must not favour the low end: 43.2%
          of the range lies below ~205032705 (was 60.5%) *)
       val is = draws (P.intRange (~1500000000, 1500000000)) 10000 s0

@@ -19,7 +19,7 @@ Poly/ML (with its 63-bit native int) agree bit-for-bit.
 
 ## Status
 
-- 33 assertions (including golden-vector tests), green on MLton and Poly/ML.
+- 51 assertions (including golden-vector tests), green on MLton and Poly/ML.
 - Basis-library only; deterministic across compilers.
 
 ## Install
@@ -85,8 +85,11 @@ val (b, _) = SplitMix64.words 5 (SplitMix64.seed 0w0)
   the returned `state` to advance the stream.
 - `intRange` uses rejection sampling, so the distribution is unbiased; it
   raises `Domain` if `lo > hi` and handles `lo = hi` without dividing by zero.
-- xoshiro256\*\* and pcg32 are seeded through SplitMix64, so even an all-zero
-  seed yields a healthy, non-degenerate stream.
+- xoshiro256\*\* is seeded through SplitMix64, so even an all-zero seed yields a
+  healthy, non-degenerate stream.
+- pcg32's `next` and `words` yield raw 32-bit outputs, and `bool`, `shuffle` and
+  `intRange` use one output per draw. `real01`, and `intRange` over more than
+  2^32 values, join two consecutive outputs (the first is the high half).
 - pcg32 uses the canonical reference stream selector (`seq = 54`), matching the
   official C demo's output for a given seed.
 

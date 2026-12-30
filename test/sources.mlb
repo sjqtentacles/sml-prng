@@ -9,5 +9,6 @@ support.sml
 test_streams.sml
 test_helpers.sml
 test_edge.sml
+test_pcg32.sml
 entry.sml
 main.sml

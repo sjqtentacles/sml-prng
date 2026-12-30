@@ -5,6 +5,7 @@ fun runAllSuites () =
   ; StreamTests.run ()
   ; HelperTests.run ()
   ; EdgeTests.run ()
+  ; Pcg32Tests.run ()
   ; Harness.run () )
 
 fun main () =

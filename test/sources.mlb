@@ -10,5 +10,9 @@ test_streams.sml
 test_helpers.sml
 test_edge.sml
 test_pcg32.sml
+test_ext.sml
+test_matrix.sml
+test_state.sml
+test_family.sml
 entry.sml
 main.sml

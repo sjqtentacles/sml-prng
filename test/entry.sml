@@ -6,6 +6,9 @@ fun runAllSuites () =
   ; HelperTests.run ()
   ; EdgeTests.run ()
   ; Pcg32Tests.run ()
+  ; MatrixTests.run ()
+  ; StateTests.run ()
+  ; FamilyTests.run ()
   ; Harness.run () )
 
 fun main () =

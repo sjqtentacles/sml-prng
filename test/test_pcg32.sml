@@ -70,12 +70,35 @@ struct
       val _ = Harness.section "Pcg32 words / shuffle"
       val () = Support.checkWords "words stay the raw 32-bit outputs"
                  ([0wxA15C02B7, 0wx7B47F409, 0wxBA1D3330], #1 (P.words 3 s0))
-      val () = Harness.checkRaises "words ~1 raises" (fn () => P.words ~1 s0)
+      val () = Harness.check "words ~1 raises"
+                 ((ignore (P.words ~1 s0); false)
+                  handle Domain => true | _ => false)
       val input = List.tabulate (20, fn i => i)
       val (sh, _) = P.shuffle input s0
       val () = Harness.check "shuffle is a permutation"
                  (List.length sh = 20
                   andalso List.all (fn i => List.exists (fn j => i = j) sh) input)
+
+      (* bytes: the outputs A15C02B7 7B47F409 BA1D3330 written little-endian
+         in the order drawn, four bytes each, none discarded. *)
+      val _ = Harness.section "Pcg32 bytes"
+      fun hexOf v =
+        String.concat
+          (List.map (fn b => StringCvt.padLeft #"0" 2 (Word8.fmt StringCvt.HEX b))
+                    (Word8Vector.foldr (op ::) [] v))
+      val () = Harness.checkString "bytes 8 is two outputs in stream order"
+                 ("B7025CA109F4477B", hexOf (#1 (P.bytes 8 s0)))
+      val () = Harness.checkString "bytes 4 is the first output"
+                 ("B7025CA1", hexOf (#1 (P.bytes 4 s0)))
+      val () = Harness.check "bytes 1..4 consume one output, not two"
+                 (List.all (fn n => #1 (P.next (#2 (P.bytes n s0))) = 0wx7B47F409)
+                           [1, 2, 3, 4])
+      val () = Harness.checkString "bytes 10 takes the low bytes of the third"
+                 ("B7025CA109F4477B3033", hexOf (#1 (P.bytes 10 s0)))
+      val () = Harness.check "bytes 5..8 consume two outputs, 9 three"
+                 (List.all (fn n => #1 (P.next (#2 (P.bytes n s0))) = 0wxBA1D3330)
+                           [5, 6, 7, 8]
+                  andalso #1 (P.next (#2 (P.bytes 9 s0))) = 0wx83D2F293)
 
       (* With a 64-bit default int this range spans exactly 2^64 values and
          used to raise Div. *)

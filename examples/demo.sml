@@ -35,3 +35,39 @@ val () = print ("10 dice rolls (seed 12345): "
 val (perm, _) = SM.shuffle [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] (SM.seed 0w777)
 val () = print ("shuffle 1..10 (seed 777):   "
                 ^ String.concatWith " " (List.map Int.toString perm) ^ "\n")
+
+(* The rest of the xoshiro family shares the RANDOM interface. *)
+structure PP = Xoshiro256pp
+val (pp, _) = PP.words 3 (PP.seed 0w0)
+val () = print ("Xoshiro256++ (seed 0): "
+                ^ String.concatWith " " (List.map (hex 16) pp) ^ "\n")
+
+(* Independent substreams: each `jump` is 2^128 steps ahead of the last. *)
+val base = XO.seed 0w0
+val lanes = [base, XO.jump base, XO.jump (XO.jump base)]
+val () = print ("3 jump substreams, first word: "
+                ^ String.concatWith " "
+                    (List.map (fn s => hex 16 (#1 (XO.next s))) lanes) ^ "\n")
+
+(* Pcg32: pick a stream, skip ahead in O(log n), checkpoint and restore. *)
+val p1 = PC.seedStream {seed = 0w42, stream = 0w1}
+val (afterSkip, _) = PC.next (PC.advance 0w1000000 p1)
+val () = print ("Pcg32 stream 1, after skipping 1000000: " ^ hex 8 afterSkip ^ "\n")
+val saved = PC.toWords p1
+val restored = valOf (PC.fromWords saved)
+val () = print ("Pcg32 state restored from words: "
+                ^ Bool.toString (#1 (PC.next restored) = #1 (PC.next p1)) ^ "\n")
+
+(* Bytes, a sample without replacement, and a uniform choice. *)
+val (bs, st1) = SM.bytes 8 (SM.seed 0w2024)
+val () = print ("8 bytes (seed 2024):        "
+                ^ String.concatWith " "
+                    (List.map (fn b => StringCvt.padLeft #"0" 2 (Word8.toString b))
+                              (Word8Vector.foldr (op ::) [] bs)) ^ "\n")
+val deck = Vector.tabulate (52, fn i => i + 1)
+val (hand, st2) = SM.sample 5 deck st1
+val () = print ("5 of 52 without replacement: "
+                ^ String.concatWith " "
+                    (List.map Int.toString (Vector.foldr (op ::) [] hand)) ^ "\n")
+val (pick, _) = SM.choose (Vector.fromList ["rock", "paper", "scissors"]) st2
+val () = print ("choose: " ^ pick ^ "\n")

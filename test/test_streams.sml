@@ -49,15 +49,24 @@ struct
       val () = checkWords "pcg32 first 6" (pcg32_seed42, pc)
 
       val _ = Harness.section "determinism / reproducibility"
-      (* same seed -> same stream *)
+      (* same seed -> same stream: pinned, from an independent
+         implementation, so that a change in any stream fails here (comparing
+         a pure call with itself could not fail) *)
       val () = checkWords "splitmix64 reproducible"
-                 (takeWords SplitMix64.next 8 (SplitMix64.seed 0wx1234),
+                 ([0wx5F642F87D5E23888, 0wx5A4D78533D034CB5,
+                   0wx8A85FFDAEA35A5A6, 0wxAD002EDB4259D53A,
+                   0wx807B1F5869C624BC, 0wx1E2AC6B725FC033E,
+                   0wx3071C63893F2DCBD, 0wx82642FEA4A219753],
                   takeWords SplitMix64.next 8 (SplitMix64.seed 0wx1234))
       val () = checkWords "xoshiro reproducible"
-                 (takeWords Xoshiro256ss.next 8 (Xoshiro256ss.seed 0wx1234),
+                 ([0wxCF1350DCCA3DEBE9, 0wxACC53B3FB46C231F,
+                   0wx17D76A4D73642536, 0wxE573FFDBE8DFBF83,
+                   0wx9EAD861BFCAB7610, 0wx56D3D3FF75D17A51,
+                   0wx38F2B88D6D71A195, 0wxEA19F8079A35AD2D],
                   takeWords Xoshiro256ss.next 8 (Xoshiro256ss.seed 0wx1234))
       val () = checkWords "pcg32 reproducible"
-                 (takeWords Pcg32.next 8 (Pcg32.seed 0wx1234),
+                 ([0wx2C6B5AC7, 0wxDFB253B3, 0wxB40C9B72, 0wxBB17F46F,
+                   0wx5B46277A, 0wxAF30A295, 0wxA30728FA, 0wxBC192629],
                   takeWords Pcg32.next 8 (Pcg32.seed 0wx1234))
       (* different seeds -> different streams *)
       val a = takeWords SplitMix64.next 4 (SplitMix64.seed 0w1)
